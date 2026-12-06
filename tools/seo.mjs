@@ -75,9 +75,12 @@ export function pages({ ISS, ITEMS, states, news = [] }) {
 
   add("/news/", "news", null, "In the News: Indian Politics Explained Simply" + B,
     "The big political stories explained in plain words: what is happening, how it got here, what it means for you, and what each side says, with sources.", [home, ["In the news", "/news/"]]);
-  for (const n of news)
+  for (const n of news) {
     add(`/news/${n.id}/`, "news/" + n.id, null, [n.title + B, n.title],
       n.short, [home, ["In the news", "/news/"], [n.title, `/news/${n.id}/`]]);
+    if (!n.image || !n.alt || !n.published) bad.push(`news story ${n.id} has no cover image, alt text or date`);
+    Object.assign(out[out.length - 1], { image: n.image, imageAlt: n.alt, article: { published: n.published, modified: n.modified || n.published } });
+  }
 
   for (const s of states) {
     const base = `/states/${slug(s)}/`, sc = [home, [s, base]];
@@ -150,6 +153,12 @@ export async function prerender({ template, scripts, page, linkTo, site, isHome 
   set('meta[property="og:url"]', "content", site + page.path);
   set('meta[name="twitter:title"]', "content", page.title.replace(B, ""));
   set('meta[name="twitter:description"]', "content", page.desc);
+  if (page.image) {
+    set('meta[property="og:image"]', "content", site + page.image);
+    set('meta[name="twitter:image"]', "content", site + page.image);
+    set('meta[property="og:image:alt"]', "content", page.imageAlt);
+    set('meta[property="og:type"]', "content", "article");
+  }
   const robots = d.createElement("meta");
   robots.setAttribute("name", "robots"); robots.setAttribute("content", "index, follow, max-image-preview:large");
   d.querySelector('meta[name="description"]').after(robots);
@@ -170,6 +179,9 @@ export async function prerender({ template, scripts, page, linkTo, site, isHome 
       "@graph": [
         { "@type": "WebPage", "@id": site + page.path, url: site + page.path, name: page.title.replace(B, ""), description: page.desc, inLanguage: "en-IN",
           isPartOf: { "@type": "WebSite", name: "SarkarDekho", url: site + "/" } },
+        ...(page.article ? [{ "@type": "Article", headline: page.title.replace(B, ""), description: page.desc, image: [site + page.image],
+          datePublished: page.article.published, dateModified: page.article.modified, inLanguage: "en-IN", mainEntityOfPage: site + page.path,
+          author: { "@type": "Organization", name: "SarkarDekho", url: site + "/" }, publisher: { "@type": "Organization", name: "SarkarDekho", url: site + "/" } }] : []),
         { "@type": "BreadcrumbList", itemListElement: page.crumbs.map(([name, p], i) => ({ "@type": "ListItem", position: i + 1, name, item: site + p })) }
       ]
     });

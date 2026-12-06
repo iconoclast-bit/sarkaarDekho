@@ -219,7 +219,7 @@ function addNav(){
     if(after&&after.nextSibling)nav.insertBefore(a,after.nextSibling);else nav.appendChild(a)}
   document.querySelectorAll(".foot-in div").forEach(d=>{
     const h=d.querySelector("h3");
-    if(h&&h.textContent==="Data"&&!d.querySelector('a[href="#audits"]')){const a=document.createElement("a");a.href="#audits";a.textContent="Audit findings";d.appendChild(a)}})}
+    if(h&&h.textContent==="Data"&&!d.querySelector('a[href="#audits"],a[data-h="audits"]')){const a=document.createElement("a");a.href="#audits";a.textContent="Audit findings";d.appendChild(a)}})}
 addNav();
 
 const app=document.getElementById("app");

@@ -82,7 +82,18 @@ const min = async (code, loader) => (await transform(code, { loader, minify: tru
 // so it is bundled once without the list to read that data, then again with it.
 const PAGES_SLOT = "__SEO_PAGES__";
 if (!sources.get("v4/seo-path.js").includes(PAGES_SLOT)) fail("v4/seo-path.js has no " + PAGES_SLOT);
-const bundle = pagesJson => min(JS.map(f => `/* ${f} */\n${f === "v4/seo-path.js" ? sources.get(f).replace(PAGES_SLOT, () => pagesJson) : sources.get(f)}`).join("\n;\n"), "js");
+// Story cover art (tools: drawn for this site; see src/assets/own/news). Each is fingerprinted like the other
+// images, and the app gets a map of story id -> address in place of __NEWS_IMAGES__ in v5/news.js.
+const NEWS_DIR = join(SRC, "assets", "own", "news"), NEWS_SLOT = "__NEWS_IMAGES__";
+const newsImages = Object.fromEntries(readdirSync(NEWS_DIR).filter(f => f.endsWith(".png")).sort().map(f => {
+  const buf = readFileSync(join(NEWS_DIR, f)), id = f.slice(0, -4);
+  return [id, { buf, path: `/assets/img/news-${id}.${fingerprint(buf)}.png` }];
+}));
+if (!sources.get("v5/news.js").includes(NEWS_SLOT)) fail("v5/news.js has no " + NEWS_SLOT);
+const newsJson = JSON.stringify(Object.fromEntries(Object.entries(newsImages).map(([id, v]) => [id, v.path])));
+const fill = (f, pagesJson) => f === "v4/seo-path.js" ? sources.get(f).replace(PAGES_SLOT, () => pagesJson)
+  : f === "v5/news.js" ? sources.get(f).replace(NEWS_SLOT, () => newsJson) : sources.get(f);
+const bundle = pagesJson => min(JS.map(f => `/* ${f} */\n${fill(f, pagesJson)}`).join("\n;\n"), "js");
 const probe = await bundle("{}");
 const guardJs = await min(sources.get(GUARD), "js");
 const appData = await (async () => {
@@ -160,6 +171,8 @@ for (const [name, ext] of OWN_IMAGES) {
   writeFileSync(join(OUT, "assets", "img", file), buf);
   own[name] = { path: `/assets/img/${file}`, url: `${SITE}/assets/img/${file}` };
 }
+
+for (const v of Object.values(newsImages)) writeFileSync(join(OUT, v.path), v.buf);
 
 // 5. Fingerprinted files: a changed file gets a new name, so browsers can keep each one for a year.
 const names = {};
@@ -258,6 +271,7 @@ if (existsSync("patches")) readdirSync("patches").sort().forEach(f => track(join
 track("tools/seo.mjs");
 [...JS, GUARD, ...CSS, "index.html", "404.html", "robots.txt", "manifest.json"].forEach(f => track(join(SRC, f)));
 OWN_IMAGES.forEach(([n, ext]) => track(join(SRC, "assets", "own", `${n}.${ext}`)));
+readdirSync(NEWS_DIR).sort().forEach(f => track(join(NEWS_DIR, f)));
 IMAGES.forEach(([n, ext]) => { const f = join(SRC, "assets", "commons", `${n}.${ext}`); if (existsSync(f)) track(f); });
 writeFileSync(join(OUT, "build.json"), JSON.stringify({ patched, files: names, images, own, inputs }, null, 1));
 

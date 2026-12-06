@@ -20,9 +20,9 @@ const CONTENT_DATE = "2026-12-07";
 // Order matters: data first, then the app, then each layer that extends it, then the starter.
 const JS = ["v4/seo-path.js", "data.js", "delhi.js", "app.js", "voter.js", "state.js",
   "v2/sd0.js", "v2/sd1.js", "v2/sd2.js", "v2/sd3.js", "v2/sd4.js", "v2/sd5.js", "v2/sd6.js",
-  "v2/states-deep.js", "v2/states.js", "v3/verify.js", "v4/ux.js", "v4/seo-meta.js", "v4/start.js"];
+  "v2/states-deep.js", "v2/states.js", "v3/verify.js", "v4/ux.js", "v5/news.js", "v4/seo-meta.js", "v4/start.js"];
 const GUARD = "v4/guard.js";
-const CSS = ["styles.css", "media.css", "voter.css", "v2/states.css", "v3/verify.css", "v4/ux.css"];
+const CSS = ["styles.css", "media.css", "voter.css", "v2/states.css", "v3/verify.css", "v4/ux.css", "v5/news.css"];
 const FONTS = [["mukta", [500, 600, 700, 800]], ["hind", [400, 500, 600, 700]]];
 // Images shown on the site: the original files from Wikimedia Commons, copied at build time and accepted only
 // if the bytes match the SHA-1 that Commons publishes for that version of the file, pinned here. To change an
@@ -93,7 +93,8 @@ const appData = await (async () => {
   const P = w.PPD;
   if (!P || !P.ISS || !P.ITEMS) fail("could not read the app's issues and governments");
   const pick = (o, keys) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Object.fromEntries(keys.map(x => [x, v[x]]))]));
-  const out = { ISS: pick(P.ISS, ["n", "d"]), ITEMS: pick(P.ITEMS, ["name", "span", "pm"]) };
+  const out = { ISS: pick(P.ISS, ["n", "d"]), ITEMS: pick(P.ITEMS, ["name", "span", "pm"]), news: (w.PPD_EXT && w.PPD_EXT.newsStories) || [] };
+  if (!out.news.length) fail("could not read the news stories");
   w.close();
   return out;
 })();

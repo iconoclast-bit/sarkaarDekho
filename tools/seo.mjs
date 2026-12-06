@@ -14,7 +14,7 @@ const govSlug = id => id.replace(/(\d)$/, "-$1");          // upa1 -> upa-1
 // Comparisons the app itself links to, so each has a page.
 const PAIRS = [["upa", "nda"], ["upa1", "upa2"], ["nda1", "nda2"], ["nda2", "nda3"], ["upa1", "nda1"], ["upa2", "nda2"]];
 
-export function pages({ ISS, ITEMS, states }) {
+export function pages({ ISS, ITEMS, states, news = [] }) {
   const out = [], bad = [];
   // A title or description may list longer and shorter wordings: the first that fits what search results
   // show is used. The site name is added to a title only while the whole title still fits.
@@ -72,6 +72,12 @@ export function pages({ ISS, ITEMS, states }) {
     "Which years count for which government, where every figure comes from, and where the data is weak. SarkarDekho is not affiliated with any party.");
   one("/privacy/", "privacy", "Privacy", "Privacy and Security: No Account, No Tracking",
     "No account, no cookies, no tracking: there is no advertising or analytics code, and everything you mark stays in your own browser.");
+
+  add("/news/", "news", null, "In the News: Indian Politics Explained Simply" + B,
+    "The big political stories explained in plain words: what is happening, how it got here, what it means for you, and what each side says, with sources.", [home, ["In the news", "/news/"]]);
+  for (const n of news)
+    add(`/news/${n.id}/`, "news/" + n.id, null, [n.title + B, n.title],
+      n.short, [home, ["In the news", "/news/"], [n.title, `/news/${n.id}/`]]);
 
   for (const s of states) {
     const base = `/states/${slug(s)}/`, sc = [home, [s, base]];

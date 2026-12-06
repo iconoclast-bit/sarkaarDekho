@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { transform } from "esbuild";
 import { applyPatches } from "./tools/patch.mjs";
+import { pages as seoPages, runtimeMap, linker, prerender, sitemap } from "./tools/seo.mjs";
 
 const require = createRequire(import.meta.url);
 const SRC = "src", OUT = "dist";
@@ -13,11 +14,13 @@ const SITE = "https://sarkaardekho.in";
 // The sha256 (base64) of the structured-data <script> block's exact text in index.html, matching
 // the script-src hash in vercel.json. Recomputed and checked in step 6 below.
 const JSONLD_SHA256 = "4Cjr3YzpVCmF2AQrXh13/lBldaDiJKNRMSO4SYmMoh8=";
+// The date the content last changed, given to search engines in the sitemap. Change it with the content.
+const CONTENT_DATE = "2026-12-07";
 
 // Order matters: data first, then the app, then each layer that extends it, then the starter.
-const JS = ["data.js", "delhi.js", "app.js", "voter.js", "state.js",
+const JS = ["v4/seo-path.js", "data.js", "delhi.js", "app.js", "voter.js", "state.js",
   "v2/sd0.js", "v2/sd1.js", "v2/sd2.js", "v2/sd3.js", "v2/sd4.js", "v2/sd5.js", "v2/sd6.js",
-  "v2/states-deep.js", "v2/states.js", "v3/verify.js", "v4/ux.js", "v4/start.js"];
+  "v2/states-deep.js", "v2/states.js", "v3/verify.js", "v4/ux.js", "v4/seo-meta.js", "v4/start.js"];
 const GUARD = "v4/guard.js";
 const CSS = ["styles.css", "media.css", "voter.css", "v2/states.css", "v3/verify.css", "v4/ux.css"];
 const FONTS = [["mukta", [500, 600, 700, 800]], ["hind", [400, 500, 600, 700]]];
@@ -75,8 +78,30 @@ if (problems.length) fail("source checks\n  " + problems.join("\n  "));
 
 // 3. Bundle and minify.
 const min = async (code, loader) => (await transform(code, { loader, minify: true, target: loader === "js" ? "es2019" : undefined, charset: "utf8", legalComments: "none" })).code;
-const appJs = await min(JS.map(f => `/* ${f} */\n${sources.get(f)}`).join("\n;\n"), "js");
+// The app carries the list of search pages (see tools/seo.mjs), which is built from the app's own data:
+// so it is bundled once without the list to read that data, then again with it.
+const PAGES_SLOT = "__SEO_PAGES__";
+if (!sources.get("v4/seo-path.js").includes(PAGES_SLOT)) fail("v4/seo-path.js has no " + PAGES_SLOT);
+const bundle = pagesJson => min(JS.map(f => `/* ${f} */\n${f === "v4/seo-path.js" ? sources.get(f).replace(PAGES_SLOT, () => pagesJson) : sources.get(f)}`).join("\n;\n"), "js");
+const probe = await bundle("{}");
 const guardJs = await min(sources.get(GUARD), "js");
+const appData = await (async () => {
+  const { JSDOM } = await import("jsdom");
+  const w = new JSDOM(read("index.html"), { url: SITE + "/", runScripts: "outside-only", pretendToBeVisual: true }).window;
+  w.localStorage.setItem("pdk_locskip", "1");
+  w.eval(guardJs); w.eval(probe);
+  const P = w.PPD;
+  if (!P || !P.ISS || !P.ITEMS) fail("could not read the app's issues and governments");
+  const pick = (o, keys) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Object.fromEntries(keys.map(x => [x, v[x]]))]));
+  const out = { ISS: pick(P.ISS, ["n", "d"]), ITEMS: pick(P.ITEMS, ["name", "span", "pm"]) };
+  w.close();
+  return out;
+})();
+// States with assembly data (v2/sd*.js), plus Delhi, which has its own layer (delhi.js, state.js).
+const states = [...new Set([...JS.filter(f => /^v2\/sd\d\.js$/.test(f)).flatMap(f => [...sources.get(f).matchAll(/SDATA\["([^"]+)"\]=/g)].map(m => m[1])), "Delhi"])].sort();
+if (states.length < 20) fail("found only " + states.length + " states");
+const SEO = seoPages({ ...appData, states });
+const appJs = await bundle(JSON.stringify(runtimeMap(SEO)));
 
 // 4. Fonts: served from this site, so no reader's address goes to a font service.
 rmSync(OUT, { recursive: true, force: true });
@@ -104,9 +129,16 @@ for (const [name, ext, path, pin] of IMAGES) {
   const file = `${name}.${pin.slice(0, 12)}.${ext}`;
   if (!appJs.includes(`/assets/img/${file}`)) fail(`the app does not reference /assets/img/${file}`);
   try {
-    const res = await fetch(WM + path, { headers: { "User-Agent": "SarkarDekhoBuild/2.0 (https://sarkaardekho.in)" }, signal: AbortSignal.timeout(15000) });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const buf = Buffer.from(await res.arrayBuffer());
+    // A reviewed copy kept in src/assets/commons/ is used when Commons no longer serves that version
+    // (a newer upload replaces the file at the same address). It must still match the pinned fingerprint.
+    const kept = join(SRC, "assets", "commons", `${name}.${ext}`);
+    let buf;
+    if (existsSync(kept)) buf = readFileSync(kept);
+    else {
+      const res = await fetch(WM + path, { headers: { "User-Agent": "SarkarDekhoBuild/2.0 (https://sarkaardekho.in)" }, signal: AbortSignal.timeout(15000) });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      buf = Buffer.from(await res.arrayBuffer());
+    }
     if (sha(buf, "sha1", "hex") !== pin) throw new Error("fingerprint mismatch");
     writeFileSync(join(OUT, "assets", "img", file), buf);
     images[file] = "ok";
@@ -161,8 +193,26 @@ for (const f of ["index.html", "404.html"]) {
   }
   writeFileSync(join(OUT, f), html);
 }
+
+// 6b. Search pages: each view at its own address with its content already in the HTML (tools/seo.mjs).
+//     The home page is one of them, so index.html is rewritten here with its content filled in.
+const template = page("index.html"), linkTo = linker(SEO);
+const pinnedLd = template.match(/<script type="application\/ld\+json">([^]*?)<\/script>/)[1];
+const h1s = new Map();
+for (const p of SEO) {
+  let r;
+  try { r = await prerender({ template, scripts: [guardJs, appJs], page: p, linkTo, site: SITE, isHome: p.path === "/" }); }
+  catch (e) { fail("search page " + e.message); }
+  const html = r.html;
+  if (/<script(?![^>]*\ssrc=)(?![^>]*type="application\/ld\+json")/i.test(html) || /\son[a-z]+\s*=/i.test(html)) fail(`inline script in ${p.path}`);
+  if (/href="javascript:/i.test(html)) fail(`javascript: link in ${p.path}`);
+  if (p.path === "/" && !html.includes(`<script type="application/ld+json">${pinnedLd}</script>`)) fail("the home page's structured data changed while filling it in");
+  h1s.set(r.h1, (h1s.get(r.h1) || 0) + 1);
+  mkdirSync(join(OUT, p.path), { recursive: true });
+  writeFileSync(join(OUT, p.path, "index.html"), html);
+}
 writeFileSync(join(OUT, "robots.txt"), read("robots.txt"));
-writeFileSync(join(OUT, "sitemap.xml"), read("sitemap.xml"));
+writeFileSync(join(OUT, "sitemap.xml"), sitemap(SEO, SITE, CONTENT_DATE));
 writeFileSync(join(OUT, "manifest.json"), page("manifest.json"));
 
 // .htaccess mirrors vercel.json's headers/error-routing for Apache-based hosts (e.g. Hostinger).
@@ -188,6 +238,13 @@ const HTACCESS = `# Generated by build.mjs — mirrors vercel.json. Do not edit 
   </FilesMatch>
 </IfModule>
 
+# One address per page: www.sarkaardekho.in sends readers and search engines to sarkaardekho.in.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTP_HOST} ^www\\.sarkaardekho\\.in$ [NC]
+  RewriteRule ^ https://sarkaardekho.in%{REQUEST_URI} [R=301,L]
+</IfModule>
+
 ErrorDocument 404 /404.html
 `;
 writeFileSync(join(OUT, ".htaccess"), HTACCESS);
@@ -197,11 +254,14 @@ const inputs = {};
 const track = f => { inputs[f] = sha(readFileSync(f), "sha1", "hex"); };
 ["build.mjs", "package.json", "vercel.json", "tools/patch.mjs"].forEach(track);
 if (existsSync("patches")) readdirSync("patches").sort().forEach(f => track(join("patches", f)));
-[...JS, GUARD, ...CSS, "index.html", "404.html", "robots.txt", "sitemap.xml", "manifest.json"].forEach(f => track(join(SRC, f)));
+track("tools/seo.mjs");
+[...JS, GUARD, ...CSS, "index.html", "404.html", "robots.txt", "manifest.json"].forEach(f => track(join(SRC, f)));
 OWN_IMAGES.forEach(([n, ext]) => track(join(SRC, "assets", "own", `${n}.${ext}`)));
+IMAGES.forEach(([n, ext]) => { const f = join(SRC, "assets", "commons", `${n}.${ext}`); if (existsSync(f)) track(f); });
 writeFileSync(join(OUT, "build.json"), JSON.stringify({ patched, files: names, images, own, inputs }, null, 1));
 
 const kb = n => (n / 1024).toFixed(1) + " KB";
 console.log(`patches applied: ${patched}`);
+console.log(`search pages: ${SEO.length} (${[...h1s.values()].filter(n => n > 1).length} headings shared by more than one page)`);
 console.log(`app.js ${kb(a.bytes)}  guard.js ${kb(g.bytes)}  app.css ${kb(c.bytes)}  fonts ${readdirSync(join(OUT, "assets", "fonts")).length} files`);
 console.log("build ok");

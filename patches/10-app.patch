@@ -42,7 +42,7 @@ const ORDER=["upa","nda","upa1","upa2","nda1","nda2","nda3"];
 <<<<
  loading="lazy" decoding="async" onerror="this.remove()">`:"";
 ====
- loading="lazy" decoding="async">`:"";
+ width="96" height="96" loading="lazy" decoding="async">`:"";
 >>>>
 
 # Party symbols and portraits are served from this site. The build downloads each original from Wikimedia

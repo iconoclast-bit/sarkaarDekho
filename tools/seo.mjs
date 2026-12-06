@@ -4,6 +4,7 @@
 // pages()     lists every page: its address, the #route the app shows there, and its title and description.
 // prerender() runs the built app in a simulated browser for one page and returns that page's HTML.
 import { JSDOM } from "jsdom";
+import { ORG, toMarkdown, pageMarkdown } from "./agent.mjs";
 
 // Routes the app redraws for the chosen state when a state is picked (see OVR in state.js and v2/states.js).
 export const SCOPED = ["home", "issues", "compare", "promises", "charts", "manifesto", "decide"];
@@ -70,6 +71,8 @@ export function pages({ ISS, ITEMS, states, news = [] }) {
     "Can you vote, are you on the voter list, and what should you carry to the polling booth? A simple guide linking to official Election Commission services.");
   one("/about/", "about", "About", "Method and Sources: How SarkarDekho Compares Governments",
     "Which years count for which government, where every figure comes from, and where the data is weak. SarkarDekho is not affiliated with any party.");
+  one("/contact/", "contact", "Contact", "Contact SarkarDekho: Report a Mistake or Suggest a Fix",
+    "Report a mistake or suggest a fix through a public GitHub issue. Also: the site's llms.txt, Markdown pages and read-only MCP server for AI agents.");
   one("/privacy/", "privacy", "Privacy", "Privacy and Security: No Account, No Tracking",
     "No account, no cookies, no tracking: there is no advertising or analytics code, and everything you mark stays in your own browser.");
 
@@ -121,7 +124,7 @@ const esc = s => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, 
 const jsonld = o => JSON.stringify(o).replace(/</g, "\\u003c");
 
 // Render one page: run the app for its #route, then put the result into the page template.
-export async function prerender({ template, scripts, page, linkTo, site, isHome }) {
+export async function prerender({ template, scripts, page, linkTo, site, isHome, date }) {
   const app = new JSDOM(template, { url: `${site}/#${page.hash}`, runScripts: "outside-only", pretendToBeVisual: true });
   const w = app.window, errors = [];
   w.addEventListener("error", e => errors.push(e.message));
@@ -159,6 +162,10 @@ export async function prerender({ template, scripts, page, linkTo, site, isHome 
     set('meta[property="og:image:alt"]', "content", page.imageAlt);
     set('meta[property="og:type"]', "content", "article");
   }
+  // A Markdown copy of this page sits next to it, for agents (see tools/agent.mjs).
+  const alt = d.createElement("link");
+  alt.setAttribute("rel", "alternate"); alt.setAttribute("type", "text/markdown"); alt.setAttribute("href", page.path + "index.md");
+  d.querySelector('link[rel="canonical"]').after(alt);
   const robots = d.createElement("meta");
   robots.setAttribute("name", "robots"); robots.setAttribute("content", "index, follow, max-image-preview:large");
   d.querySelector('meta[name="description"]').after(robots);
@@ -174,21 +181,32 @@ export async function prerender({ template, scripts, page, linkTo, site, isHome 
   // Structured data: the home page keeps its pinned WebSite block; other pages describe themselves.
   if (!isHome) {
     const s = d.querySelector('script[type="application/ld+json"]');
+    const org = { "@id": site + "/#org" };
+    // Questions answered on the page (the About page's FAQ) are described as a FAQPage too.
+    const faq = [...d.querySelectorAll("#app #faq details")].map(x => {
+      const q = x.querySelector("summary"), a = q && q.nextElementSibling;
+      return q && a ? { "@type": "Question", name: q.textContent.trim(), acceptedAnswer: { "@type": "Answer", text: a.textContent.replace(/\s+/g, " ").trim() } } : null;
+    }).filter(Boolean);
     s.textContent = jsonld({
       "@context": "https://schema.org",
       "@graph": [
-        { "@type": "WebPage", "@id": site + page.path, url: site + page.path, name: page.title.replace(B, ""), description: page.desc, inLanguage: "en-IN",
-          isPartOf: { "@type": "WebSite", name: "SarkarDekho", url: site + "/" } },
+        { "@type": "Organization", "@id": site + "/#org", name: ORG.name, url: site + "/", logo: { "@type": "ImageObject", url: site + "/logo.png", width: 512, height: 512 },
+          description: ORG.description, sameAs: [ORG.github], contactPoint: { "@type": "ContactPoint", contactType: "corrections and feedback", url: ORG.contact, availableLanguage: "en" } },
+        { "@type": "WebSite", "@id": site + "/#website", name: "SarkarDekho", url: site + "/", publisher: org },
+        { "@type": page.path === "/contact/" ? "ContactPage" : page.path === "/about/" ? "AboutPage" : "WebPage", "@id": site + page.path, url: site + page.path,
+          name: page.title.replace(B, ""), description: page.desc, inLanguage: "en-IN", isPartOf: { "@id": site + "/#website" }, publisher: org },
+        ...(faq.length ? [{ "@type": "FAQPage", "@id": site + page.path + "#faq", url: site + page.path, mainEntity: faq }] : []),
         ...(page.article ? [{ "@type": "Article", headline: page.title.replace(B, ""), description: page.desc, image: [site + page.image],
           datePublished: page.article.published, dateModified: page.article.modified, inLanguage: "en-IN", mainEntityOfPage: site + page.path,
-          author: { "@type": "Organization", name: "SarkarDekho", url: site + "/" }, publisher: { "@type": "Organization", name: "SarkarDekho", url: site + "/" } }] : []),
+          author: org, publisher: org }] : []),
         { "@type": "BreadcrumbList", itemListElement: page.crumbs.map(([name, p], i) => ({ "@type": "ListItem", position: i + 1, name, item: site + p })) }
       ]
     });
   }
+  const markdown = pageMarkdown({ page, body: toMarkdown(d.getElementById("app"), site), site, date });
   const html = "<!doctype html>\n" + d.documentElement.outerHTML + "\n";
   out.window.close();
-  return { html, h1: h1.textContent.replace(/\s+/g, " ").trim() };
+  return { html, markdown, h1: h1.textContent.replace(/\s+/g, " ").trim() };
 }
 
 export function sitemap(list, site, lastmod) {

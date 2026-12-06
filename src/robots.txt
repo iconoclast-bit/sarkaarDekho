@@ -1,4 +1,6 @@
 User-agent: *
 Allow: /
+# How this content may be used (https://contentsignals.org): search, AI answers that cite it, and AI training.
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 
 Sitemap: https://sarkaardekho.in/sitemap.xml

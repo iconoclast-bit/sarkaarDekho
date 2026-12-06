@@ -14,7 +14,7 @@ const SRC = "src", OUT = "dist";
 const SITE = "https://sarkaardekho.in";
 // The sha256 (base64) of the structured-data <script> block's exact text in index.html, matching
 // the script-src hash in vercel.json. Recomputed and checked in step 6 below.
-const JSONLD_SHA256 = "dBx/gq/lW18U3RLbSjY3Uomp8Gqd2wxOSbgN3volHfs=";
+const JSONLD_SHA256 = "Q49FWJ0HAlr/5lQ0UdgT2SC/WYkC+73PLfMRSUBPQrE=";
 // The date the content last changed, given to search engines in the sitemap. Change it with the content.
 const CONTENT_DATE = "2026-12-07";
 

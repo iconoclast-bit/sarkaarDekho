@@ -133,7 +133,9 @@ export function serverCard({ site, endpoint, icon, version }) {
     websiteUrl: site + "/",
     repository: { url: ORG.github, source: "github" },
     icons: [{ src: icon, mimeType: "image/png", sizes: ["512x512"] }],
-    remotes: [{ type: "streamable-http", url: endpoint, supportedProtocolVersions: MCP_PROTOCOL_VERSIONS }]
+    remotes: [{ type: "streamable-http", url: endpoint, supportedProtocolVersions: MCP_PROTOCOL_VERSIONS }],
+    // Same as the capabilities api/mcp.js returns from "initialize": tools only (list_pages, get_page, search).
+    capabilities: { tools: { listChanged: false } }
   };
 }
 
